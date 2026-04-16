@@ -123,7 +123,7 @@ export function render({
       if (!segs.length) return;
       ctx.setLineDash(dash);
       ctx.strokeStyle = style;
-      ctx.lineWidth = 1.5;
+      ctx.lineWidth = 2;
       ctx.beginPath();
       for (const s of segs) {
         ctx.moveTo(s.x1 * mToCanvasX, s.y1 * mToCanvasY);
@@ -144,10 +144,14 @@ export function render({
     const cx = (sp.x / state.X) * W;
     const cy = (sp.y / state.Y) * H;
     ctx.beginPath();
-    ctx.arc(cx, cy, 5, 0, Math.PI * 2);
+    ctx.arc(cx, cy, 6, 0, Math.PI * 2);
     ctx.fillStyle = sp.manual ? '#ffffff' : '#4a9eff';
     ctx.fill();
     ctx.strokeStyle = '#000';
     ctx.stroke();
+    ctx.fillStyle = '#fff';
+    ctx.font = '10px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(sp.label ?? '', cx, cy - 9);
   }
 }
