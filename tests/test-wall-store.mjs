@@ -107,10 +107,14 @@ test('crossings: parallel wall not crossed → 0 dB', () => {
 test('onChange fires on add and remove', () => {
   const ws = makeWallStore();
   let count = 0;
-  ws.onChange(() => count++);
+  const unsub = ws.onChange(() => count++);
   const id = ws.add({ x1:0, y1:0, x2:1, y2:0, material:'drywall', source:'manual' });
   ws.remove(id);
   assert(count === 2, `expected 2 notifications, got ${count}`);
+  // verify disposer works
+  unsub();
+  ws.add({ x1:0, y1:0, x2:1, y2:0, material:'drywall', source:'manual' });
+  assert(count === 2, `listener should not fire after unsubscribe, got ${count}`);
 });
 
 test('getAll returns a copy (mutation does not affect store)', () => {

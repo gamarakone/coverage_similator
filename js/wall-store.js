@@ -1,12 +1,12 @@
 // js/wall-store.js
 
-export const WAF_DB = {
+export const WAF_DB = Object.freeze({
   drywall:  3,
   glass:    2,
   brick:    8,
   concrete: 15,
   metal:    25,
-};
+});
 
 // 2D line-segment intersection.
 // Returns true iff segment AB strictly crosses segment CD
@@ -50,7 +50,10 @@ export function makeWallStore() {
 
     getAll() { return _segs.slice(); },
 
-    onChange(cb) { _listeners.push(cb); },
+    onChange(cb) {
+      _listeners.push(cb);
+      return () => { _listeners.splice(_listeners.indexOf(cb), 1); };
+    },
 
     // Returns total WAF (dB) accumulated along the ray from (x1,y1) to (x2,y2).
     crossings(x1, y1, x2, y2) {
@@ -63,7 +66,9 @@ export function makeWallStore() {
         const sMinY = Math.min(s.y1, s.y2), sMaxY = Math.max(s.y1, s.y2);
         if (sMaxX < rMinX || sMinX > rMaxX || sMaxY < rMinY || sMinY > rMaxY) continue;
         if (segIntersect(x1, y1, x2, y2, s.x1, s.y1, s.x2, s.y2)) {
-          waf += WAF_DB[s.material] || 0;
+          const loss = WAF_DB[s.material];
+          if (loss === undefined) { console.warn(`wall-store: unknown material "${s.material}", treating as 0 dB`); }
+          waf += loss || 0;
         }
       }
       return waf;
