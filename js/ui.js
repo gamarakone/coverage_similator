@@ -290,8 +290,9 @@ function onCanvasMouseUp(e) {
     const { mx, my } = canvasMToWorld(e);
     const material = $('wall-material').value;
     const dx = mx - wallDrawStart.mx, dy = my - wallDrawStart.my;
+    const len = Math.hypot(dx, dy);
+    if (len < 0.05) { wallDrawStart = null; dragSensor = null; return; }
     const angle = Math.round(Math.atan2(dy, dx) / (Math.PI/36)) * (Math.PI/36);
-    const len   = Math.hypot(dx, dy);
     const ex = wallDrawStart.mx + Math.cos(angle) * len;
     const ey = wallDrawStart.my + Math.sin(angle) * len;
     wallStore.add({ x1: wallDrawStart.mx, y1: wallDrawStart.my, x2: ex, y2: ey, material, source: 'manual' });
