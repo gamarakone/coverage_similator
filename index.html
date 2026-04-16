@@ -200,10 +200,9 @@
 </div>
 
 <script type="module">
-import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-
 import { makeSimplex } from './js/noise.js';
+import { loadGLB, detectRooms, getGLBInfo } from './js/room-detector.js';
+
 const simplex = makeSimplex(42);
 
 /* --- DOM refs --- */
@@ -214,13 +213,32 @@ const $ = (id) => document.getElementById(id);
 ['width','length','target','ref','env','traffic','scale','opacity'].forEach(id =>
   $(id).addEventListener('input', onChange)
 );
-$('glb').addEventListener('change', onGLBFile);
+$('glb').addEventListener('change', async (e) => {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  $('glb-info').textContent = `Loading ${file.name}…`;
+  try {
+    const { glbBBoxSize } = await loadGLB(file);
+    $('glb-info').textContent =
+      `${file.name}: ${glbBBoxSize.x.toFixed(1)} × ${glbBBoxSize.z.toFixed(1)} × ${glbBBoxSize.y.toFixed(1)} (model units)`;
+    $('room-block').style.display = 'none';
+    $('rooms-list').style.display = '';
+    onChange();
+  } catch(err) {
+    console.error(err);
+    $('glb-info').textContent = 'Failed to load GLB.';
+  }
+});
 
 /* --- State --- */
 const state = {};
 let sensors = [];
 let imageData;
 let noiseZ = 0;  // animated: advances the 3D noise field through "time"
+let roomMask = null;
+let rooms = [];
+// Temporary stub — will be replaced with real wall-store.js import in Task 6.
+const wallStore = { clearSource() {}, add() {}, getAll() { return []; }, onChange() {} };
 
 function readInputs() {
   state.X       = +$('width').value;
@@ -257,7 +275,7 @@ function computeSensorGrid() {
 
   sensors = [];
 
-  if (glbScene && rooms.length && roomMask) {
+  if (getGLBInfo().glbScene && rooms.length && roomMask) {
     // Per-room grid placement, rejecting points that fall on walls.
     const W = canvas.width, H = canvas.height;
     const mPerPxX = state.X / W, mPerPxY = state.Y / H;
@@ -303,441 +321,10 @@ function computeSensorGrid() {
   $('coords').textContent = coordText;
 }
 
-/* --- GLB floor-plan rendering -------------------------------------------
-   We load the uploaded glTF, orient it Y-up, and render it with an
-   orthographic camera looking straight down so the output is a true
-   top-down silhouette/plan view. The result is rasterised into
-   `glbLayer` (an HTMLCanvasElement) that we composite under the heatmap.
-   The mesh's world bounding-box size (× user scale) becomes the room's
-   X (width) and Y (length) in metres.
--------------------------------------------------------------------------*/
-let glbScene = null;            // loaded THREE.Scene
-let glbBBoxSize = null;         // THREE.Vector3 in model units
-let glbLayer = document.createElement('canvas');
-let glbRenderer = null;
-let roomMask = null;            // Uint16Array, length = canvas W*H; 0 = wall/outside, >=1 = room id
-let rooms = [];                 // [{id, minX, maxX, minY, maxY, area}] in canvas pixel coords
-let detectedWalls = { h: [], v: [] };    // axis-aligned wall segments extracted from the plan
-let virtualWalls  = { h: [], v: [] };    // synthesised closures extending dangling endpoints
-let detectedCorners = [];                // [{x,y,kind}]  kind ∈ 'endpoint' | 'junction'
-
-function onGLBFile(e) {
-  const file = e.target.files && e.target.files[0];
-  if (!file) return;
-  $('glb-info').textContent = `Loading ${file.name}…`;
-  const url = URL.createObjectURL(file);
-  const loader = new GLTFLoader();
-  loader.load(url, (gltf) => {
-    URL.revokeObjectURL(url);
-    setGLBScene(gltf.scene, file.name);
-  }, undefined, (err) => {
-    console.error(err);
-    $('glb-info').textContent = 'Failed to load GLB.';
-  });
-}
-
-function setGLBScene(scene, name) {
-  glbScene = scene;
-  // Ensure world matrices are current before measuring the bbox.
-  glbScene.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(glbScene);
-  const size = new THREE.Vector3();
-  box.getSize(size);
-  glbBBoxSize = size;
-
-  // Center scene at origin so camera framing is trivial.
-  const center = new THREE.Vector3();
-  box.getCenter(center);
-  glbScene.position.sub(center);
-  glbScene.updateMatrixWorld(true);
-
-  $('glb-info').textContent =
-    `${name}: ${size.x.toFixed(1)} × ${size.z.toFixed(1)} × ${size.y.toFixed(1)} (model units)`;
-
-  // Switch UI: room width/length sliders no longer drive the simulation.
-  $('room-block').style.display = 'none';
-  $('rooms-list').style.display = '';
-
-  rasterizeGLB();
-  onChange();
-}
-
-function clampToInput(id, v) {
-  const el = $(id);
-  const min = +el.min, max = +el.max;
-  return Math.min(max, Math.max(min, v));
-}
-
-/* Render the GLB top-down once (or when size changes) into glbLayer. */
-function rasterizeGLB() {
-  if (!glbScene || !glbBBoxSize) return;
-  const W = 1024;
-  const aspect = glbBBoxSize.x / glbBBoxSize.z;
-  const H = Math.round(W / aspect);
-
-  if (!glbRenderer) {
-    glbRenderer = new THREE.WebGLRenderer({
-      canvas: glbLayer, antialias: true, alpha: true, preserveDrawingBuffer: true,
-    });
-    glbRenderer.setClearColor(0x000000, 0);
-    glbRenderer.localClippingEnabled = true;
-  }
-  glbRenderer.setSize(W, H, false);
-
-  // Clip out floors and ceilings so walls become the only opaque pixels,
-  // which makes the empty interior regions (= rooms) easy to flood-fill.
-  const floor = -glbBBoxSize.y / 2;
-  const clipLow  = floor + glbBBoxSize.y * 0.15;
-  const clipHigh = floor + glbBBoxSize.y * 0.85;
-  glbRenderer.clippingPlanes = [
-    new THREE.Plane(new THREE.Vector3(0,  1, 0), -clipLow),   // keeps y >= clipLow
-    new THREE.Plane(new THREE.Vector3(0, -1, 0),  clipHigh),  // keeps y <= clipHigh
-  ];
-
-  const halfX = glbBBoxSize.x / 2;
-  const halfZ = glbBBoxSize.z / 2;
-  const cam = new THREE.OrthographicCamera(-halfX, halfX, halfZ, -halfZ, 0.1, glbBBoxSize.y * 10 + 10);
-  // Look straight down the -Y axis onto the XZ plane.
-  cam.position.set(0, glbBBoxSize.y * 2 + 5, 0);
-  cam.up.set(0, 0, -1);
-  cam.lookAt(0, 0, 0);
-
-  const renderScene = new THREE.Scene();
-  renderScene.add(glbScene);
-  // Soft top-down lighting so unlit materials still show.
-  renderScene.add(new THREE.AmbientLight(0xffffff, 0.9));
-  const dir = new THREE.DirectionalLight(0xffffff, 0.8);
-  dir.position.set(0, 10, 0);
-  renderScene.add(dir);
-
-  glbRenderer.render(renderScene, cam);
-}
-
-/* --- Room detection via flood-fill on the top-down wall image ------------
-   The clipped render leaves walls opaque and floor/ceiling transparent, so
-   empty pixels connected to each other form an interior region. We:
-     1) mark walls as `opaque` pixels (alpha above threshold)
-     2) flood-fill every non-wall connected component with a unique id
-     3) discard the component that touches the image edge (= outside world)
-     4) drop tiny components (noise / gaps in the mesh)
-   The output is `roomMask[py*W+px]` = 0 (wall/outside) or a room id ≥ 1.
---------------------------------------------------------------------------*/
-/* ---------------------------------------------------------------------
-   Wall-first room detection.
-
-   Pipeline:
-     (1) BINARISE the top-down GLB image: wall = opaque pixel.
-     (2) EXTRACT axis-aligned wall segments by scanning each row and
-         column for contiguous runs of wall pixels above a minimum
-         length. Adjacent parallel runs are merged so the thickness of
-         a drawn wall collapses into a single line segment.
-     (3) COLLECT corners: each segment contributes its two endpoints;
-         horizontal/vertical segments that cross yield junction points.
-     (4) INFER missing walls: dangling endpoints (those not already at a
-         junction) are "healed" by casting a ray perpendicular to the
-         segment; the ray is promoted to a virtual wall when it reaches
-         another wall segment within a budget. This closes rooms whose
-         walls aren't fully modelled in the mesh.
-     (5) RASTERISE real + virtual walls and flood-fill the interior to
-         recover rooms, dropping the unbounded outside component and
-         anything smaller than a min area.
----------------------------------------------------------------------*/
-function detectRooms() {
-  roomMask = null;
-  rooms = [];
-  detectedWalls = { h: [], v: [] };
-  virtualWalls  = { h: [], v: [] };
-  detectedCorners = [];
-  if (!glbScene) return;
-
-  const W = canvas.width, H = canvas.height;
-  if (!W || !H) return;
-
-  // (1) Binarise from the rasterised floor plan.
-  const off = document.createElement('canvas');
-  off.width = W; off.height = H;
-  const octx = off.getContext('2d');
-  octx.drawImage(glbLayer, 0, 0, W, H);
-  const data = octx.getImageData(0, 0, W, H).data;
-  const bin = new Uint8Array(W * H);
-  for (let i = 0; i < W * H; i++) bin[i] = data[i*4 + 3] > 30 ? 1 : 0;
-
-  // Small closing pass: dilate by 1px to bridge pixel-thin gaps.
-  const binClosed = dilate1(bin, W, H);
-
-  // (2) Extract axis-aligned wall segments.
-  const minLen     = Math.max(8, Math.round(Math.min(W, H) * 0.025));
-  const mergeGap   = 4;   // merge parallel runs whose perpendicular offset is within this many px
-  const joinGapPx  = 6;   // connect collinear runs separated by small gaps
-  const hRaw = scanRuns(binClosed, W, H, 'h', minLen);
-  const vRaw = scanRuns(binClosed, W, H, 'v', minLen);
-  const hSegs = mergeCollinear(hRaw, 'h', mergeGap, joinGapPx);
-  const vSegs = mergeCollinear(vRaw, 'v', mergeGap, joinGapPx);
-  detectedWalls = { h: hSegs, v: vSegs };
-
-  // (3) Corners = endpoints + H/V junctions.
-  const junctionThresh = 3;  // px tolerance for "segments touch"
-  const corners = [];
-  for (const s of hSegs) {
-    corners.push({ x: s.x1, y: s.y, kind: 'endpoint' });
-    corners.push({ x: s.x2, y: s.y, kind: 'endpoint' });
-  }
-  for (const s of vSegs) {
-    corners.push({ x: s.x, y: s.y1, kind: 'endpoint' });
-    corners.push({ x: s.x, y: s.y2, kind: 'endpoint' });
-  }
-  for (const h of hSegs) for (const v of vSegs) {
-    if (v.x >= h.x1 - junctionThresh && v.x <= h.x2 + junctionThresh &&
-        h.y >= v.y1 - junctionThresh && h.y <= v.y2 + junctionThresh) {
-      corners.push({ x: v.x, y: h.y, kind: 'junction' });
-    }
-  }
-  detectedCorners = dedupePoints(corners, 5);
-
-  // (4) Heal dangling endpoints into virtual walls that close the room.
-  const maxExt = Math.round(Math.min(W, H) * 0.35);
-  const endpointAtJunction = (x, y) =>
-    detectedCorners.some(c => c.kind === 'junction' && Math.hypot(c.x - x, c.y - y) < junctionThresh * 2);
-
-  const vh = [], vv = [];
-  for (const s of hSegs) {
-    for (const ex of [s.x1, s.x2]) {
-      if (endpointAtJunction(ex, s.y)) continue;
-      const up   = rayHitWall(binClosed, W, H, ex, s.y,  0, -1, maxExt);
-      const down = rayHitWall(binClosed, W, H, ex, s.y,  0, +1, maxExt);
-      const pick = (up !== -1 && (down === -1 || (s.y - up) <= (down - s.y))) ? up : down;
-      if (pick === -1) continue;
-      vv.push({ x: ex, y1: Math.min(s.y, pick), y2: Math.max(s.y, pick), virtual: true });
-    }
-  }
-  for (const s of vSegs) {
-    for (const ey of [s.y1, s.y2]) {
-      if (endpointAtJunction(s.x, ey)) continue;
-      const lf = rayHitWall(binClosed, W, H, s.x, ey, -1, 0, maxExt);
-      const rt = rayHitWall(binClosed, W, H, s.x, ey, +1, 0, maxExt);
-      const pick = (lf !== -1 && (rt === -1 || (s.x - lf) <= (rt - s.x))) ? lf : rt;
-      if (pick === -1) continue;
-      vh.push({ y: ey, x1: Math.min(s.x, pick), x2: Math.max(s.x, pick), virtual: true });
-    }
-  }
-  virtualWalls = { h: vh, v: vv };
-
-  // (5) Build a closed wall map and flood-fill the interior.
-  const closed = new Uint8Array(binClosed); // start from thickened mesh walls
-  for (const h of hSegs)  drawLine(closed, W, H, h.x1, h.y, h.x2, h.y);
-  for (const v of vSegs)  drawLine(closed, W, H, v.x, v.y1, v.x, v.y2);
-  for (const h of vh)     drawLine(closed, W, H, h.x1, h.y, h.x2, h.y);
-  for (const v of vv)     drawLine(closed, W, H, v.x, v.y1, v.x, v.y2);
-
-  const visited = new Uint16Array(W * H);
-  const queue = new Int32Array(W * H);
-  let nextId = 0;
-  const found = [];
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      const idx = y * W + x;
-      if (closed[idx] || visited[idx]) continue;
-      nextId++;
-      let qh = 0, qt = 0;
-      queue[qt++] = idx;
-      visited[idx] = nextId;
-      let minX = x, maxX = x, minY = y, maxY = y;
-      let count = 0, touchesEdge = false;
-      while (qh < qt) {
-        const p = queue[qh++];
-        const pxv = p % W, pyv = (p / W) | 0;
-        count++;
-        if (pxv < minX) minX = pxv; if (pxv > maxX) maxX = pxv;
-        if (pyv < minY) minY = pyv; if (pyv > maxY) maxY = pyv;
-        if (pxv === 0 || pyv === 0 || pxv === W-1 || pyv === H-1) touchesEdge = true;
-        const neigh = [p-1, p+1, p-W, p+W];
-        const valid = [pxv > 0, pxv < W-1, pyv > 0, pyv < H-1];
-        for (let k = 0; k < 4; k++) {
-          if (!valid[k]) continue;
-          const np = neigh[k];
-          if (visited[np] || closed[np]) continue;
-          visited[np] = nextId;
-          queue[qt++] = np;
-        }
-      }
-      found.push({ id: nextId, minX, maxX, minY, maxY, area: count, touchesEdge });
-    }
-  }
-
-  const minArea = Math.max(50, W * H * 0.0015);
-  const kept = found.filter(r => !r.touchesEdge && r.area >= minArea);
-  const remap = new Uint16Array(nextId + 1);
-  kept.forEach((r, i) => { remap[r.id] = i + 1; });
-  for (let i = 0; i < visited.length; i++) visited[i] = remap[visited[i]];
-
-  roomMask = visited;
-  rooms = kept.map((r, i) => ({ ...r, id: i + 1 }));
-
-  renderRoomsList();
-}
-
-/* --- Binary-image helpers used by the wall detector --------------------- */
-
-// 3×3 dilation (4-neighbour + self) — closes 1px noise gaps before scanning.
-function dilate1(src, W, H) {
-  const out = new Uint8Array(W * H);
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      const i = y * W + x;
-      if (src[i] ||
-          (x > 0     && src[i - 1]) ||
-          (x < W - 1 && src[i + 1]) ||
-          (y > 0     && src[i - W]) ||
-          (y < H - 1 && src[i + W])) out[i] = 1;
-    }
-  }
-  return out;
-}
-
-// For each row/column, emit runs of wall pixels >= minLen.
-// Returns arrays of {x,y,len} keyed on the scanned axis.
-function scanRuns(bin, W, H, axis, minLen) {
-  const runs = [];
-  if (axis === 'h') {
-    for (let y = 0; y < H; y++) {
-      let x = 0;
-      while (x < W) {
-        if (bin[y * W + x]) {
-          const start = x;
-          while (x < W && bin[y * W + x]) x++;
-          if (x - start >= minLen) runs.push({ y, x1: start, x2: x - 1 });
-        } else x++;
-      }
-    }
-  } else {
-    for (let x = 0; x < W; x++) {
-      let y = 0;
-      while (y < H) {
-        if (bin[y * W + x]) {
-          const start = y;
-          while (y < H && bin[y * W + x]) y++;
-          if (y - start >= minLen) runs.push({ x, y1: start, y2: y - 1 });
-        } else y++;
-      }
-    }
-  }
-  return runs;
-}
-
-// Collapse runs that lie on nearly the same line: same axis coord ±mergeGap,
-// and extend each result across small longitudinal gaps (<= joinGapPx).
-function mergeCollinear(runs, axis, mergeGap, joinGapPx) {
-  if (axis === 'h') {
-    // bucket by row, tolerating ±mergeGap
-    runs.sort((a, b) => a.y - b.y || a.x1 - b.x1);
-    const groups = [];
-    for (const r of runs) {
-      let g = groups.find(G => Math.abs(G.y - r.y) <= mergeGap);
-      if (!g) { g = { y: r.y, items: [] }; groups.push(g); }
-      g.items.push(r);
-    }
-    const out = [];
-    for (const g of groups) {
-      g.items.sort((a, b) => a.x1 - b.x1);
-      let cur = { x1: g.items[0].x1, x2: g.items[0].x2, y: g.y };
-      for (let i = 1; i < g.items.length; i++) {
-        const it = g.items[i];
-        if (it.x1 - cur.x2 <= joinGapPx) cur.x2 = Math.max(cur.x2, it.x2);
-        else { out.push(cur); cur = { x1: it.x1, x2: it.x2, y: g.y }; }
-      }
-      out.push(cur);
-    }
-    return out;
-  } else {
-    runs.sort((a, b) => a.x - b.x || a.y1 - b.y1);
-    const groups = [];
-    for (const r of runs) {
-      let g = groups.find(G => Math.abs(G.x - r.x) <= mergeGap);
-      if (!g) { g = { x: r.x, items: [] }; groups.push(g); }
-      g.items.push(r);
-    }
-    const out = [];
-    for (const g of groups) {
-      g.items.sort((a, b) => a.y1 - b.y1);
-      let cur = { y1: g.items[0].y1, y2: g.items[0].y2, x: g.x };
-      for (let i = 1; i < g.items.length; i++) {
-        const it = g.items[i];
-        if (it.y1 - cur.y2 <= joinGapPx) cur.y2 = Math.max(cur.y2, it.y2);
-        else { out.push(cur); cur = { y1: it.y1, y2: it.y2, x: g.x }; }
-      }
-      out.push(cur);
-    }
-    return out;
-  }
-}
-
-// Merge points within `radius` pixels, promoting to 'junction' if any input was.
-function dedupePoints(points, radius) {
-  const out = [];
-  for (const p of points) {
-    const near = out.find(q => Math.hypot(q.x - p.x, q.y - p.y) < radius);
-    if (near) { if (p.kind === 'junction') near.kind = 'junction'; continue; }
-    out.push({ x: p.x, y: p.y, kind: p.kind });
-  }
-  return out;
-}
-
-// March from (x,y) in (dx,dy) until a wall pixel is hit (ignoring the first
-// few steps so we don't re-detect the segment we started from). Returns the
-// coordinate perpendicular to the march axis (x for horizontal rays, y for
-// vertical) at the hit, or -1 if nothing within `maxSteps`.
-function rayHitWall(bin, W, H, x, y, dx, dy, maxSteps) {
-  const skip = 3;
-  for (let i = 1; i <= maxSteps; i++) {
-    const nx = x + dx * i;
-    const ny = y + dy * i;
-    if (nx < 0 || ny < 0 || nx >= W || ny >= H) return -1;
-    if (i <= skip) continue;
-    if (bin[ny * W + nx]) return dx !== 0 ? nx : ny;
-  }
-  return -1;
-}
-
-// Rasterise an axis-aligned line into a binary mask (1px wide).
-function drawLine(buf, W, H, x1, y1, x2, y2) {
-  if (y1 === y2) {
-    const y = y1;
-    if (y < 0 || y >= H) return;
-    const a = Math.max(0, Math.min(x1, x2));
-    const b = Math.min(W - 1, Math.max(x1, x2));
-    for (let x = a; x <= b; x++) buf[y * W + x] = 1;
-  } else if (x1 === x2) {
-    const x = x1;
-    if (x < 0 || x >= W) return;
-    const a = Math.max(0, Math.min(y1, y2));
-    const b = Math.min(H - 1, Math.max(y1, y2));
-    for (let y = a; y <= b; y++) buf[y * W + x] = 1;
-  }
-}
-
-function renderRoomsList() {
-  const W = canvas.width, H = canvas.height;
-  const mPerPxX = state.X / W, mPerPxY = state.Y / H;
-  const header =
-    `walls ${detectedWalls.h.length + detectedWalls.v.length}  ` +
-    `(virtual ${virtualWalls.h.length + virtualWalls.v.length})   ` +
-    `corners ${detectedCorners.length}\n`;
-  if (!rooms.length) {
-    $('rooms-detail').textContent = header + 'No rooms inferred.';
-    return;
-  }
-  const lines = rooms.map(r => {
-    const w = (r.maxX - r.minX) * mPerPxX;
-    const h = (r.maxY - r.minY) * mPerPxY;
-    const areaM2 = r.area * mPerPxX * mPerPxY;
-    return `#${r.id}  ${w.toFixed(1)}×${h.toFixed(1)} m   area ${areaM2.toFixed(1)} m²`;
-  });
-  $('rooms-detail').textContent = header + lines.join('\n');
-}
-
 /* --- Canvas sizing: preserve room aspect, cap render res --- */
 function sizeCanvas() {
   // When a GLB is loaded, the floorplan bounding box drives coordinate space.
+  const { glbBBoxSize } = getGLBInfo();
   if (glbBBoxSize) {
     state.X = glbBBoxSize.x * state.scale;
     state.Y = glbBBoxSize.z * state.scale;
@@ -760,11 +347,29 @@ function sizeCanvas() {
   imageData = ctx.createImageData(renderW, renderH);
 
   // Rebuild the room mask at the new canvas resolution, then re-place sensors.
-  if (glbScene) {
-    detectRooms();
+  if (getGLBInfo().glbScene) {
+    const mPerPxX = state.X / canvas.width;
+    const mPerPxY = state.Y / canvas.height;
+    ({ roomMask, rooms } = detectRooms({ canvasW: canvas.width, canvasH: canvas.height, wallStore, mPerPxX, mPerPxY }));
     computeSensorGrid();
     renderRoomsList();
   }
+}
+
+function renderRoomsList() {
+  if (!rooms.length) {
+    $('rooms-detail').textContent = 'No rooms inferred.';
+    return;
+  }
+  const W = canvas.width, H = canvas.height;
+  const mPerPxX = state.X / W, mPerPxY = state.Y / H;
+  const lines = rooms.map(r => {
+    const w = (r.maxX - r.minX) * mPerPxX;
+    const h = (r.maxY - r.minY) * mPerPxY;
+    const areaM2 = r.area * mPerPxX * mPerPxY;
+    return `#${r.id}  ${w.toFixed(1)}×${h.toFixed(1)} m   area ${areaM2.toFixed(1)} m²`;
+  });
+  $('rooms-detail').textContent = lines.join('\n');
 }
 
 /* --- RSSI → color: soft gradient from dead-zone to strong signal --- */
@@ -866,6 +471,7 @@ function render() {
     }
   }
   // Composite: GLB plan (if loaded) → heatmap (with opacity) → sensors.
+  const { glbScene, glbLayer } = getGLBInfo();
   if (glbScene && glbLayer.width > 0) {
     ctx.clearRect(0, 0, W, H);
     ctx.drawImage(glbLayer, 0, 0, W, H);
@@ -880,30 +486,7 @@ function render() {
     ctx.putImageData(imageData, 0, 0);
   }
 
-  // Detected walls (cyan) and inferred closures (dashed magenta), plus corners.
-  if (detectedWalls.h.length || detectedWalls.v.length) {
-    ctx.lineWidth = 1.5;
-    ctx.strokeStyle = 'rgba(0, 229, 255, 0.9)';
-    ctx.beginPath();
-    for (const s of detectedWalls.h) { ctx.moveTo(s.x1, s.y); ctx.lineTo(s.x2, s.y); }
-    for (const s of detectedWalls.v) { ctx.moveTo(s.x, s.y1); ctx.lineTo(s.x, s.y2); }
-    ctx.stroke();
-
-    ctx.setLineDash([5, 4]);
-    ctx.strokeStyle = 'rgba(255, 64, 200, 0.8)';
-    ctx.beginPath();
-    for (const s of virtualWalls.h) { ctx.moveTo(s.x1, s.y); ctx.lineTo(s.x2, s.y); }
-    for (const s of virtualWalls.v) { ctx.moveTo(s.x, s.y1); ctx.lineTo(s.x, s.y2); }
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    for (const c of detectedCorners) {
-      ctx.beginPath();
-      ctx.arc(c.x, c.y, c.kind === 'junction' ? 3.5 : 2.5, 0, Math.PI * 2);
-      ctx.fillStyle = c.kind === 'junction' ? '#ffe066' : '#00e5ff';
-      ctx.fill();
-    }
-  }
+  // TODO: wall overlay moved to renderer.js in Task 5
 
   // Sensor markers on top
   ctx.lineWidth = 2;
@@ -933,7 +516,7 @@ function loop(now) {
 function onChange() {
   readInputs();
   sizeCanvas();      // will run detectRooms + computeSensorGrid when GLB is loaded
-  if (!glbScene) computeSensorGrid();
+  if (!getGLBInfo().glbScene) computeSensorGrid();
 }
 window.addEventListener('resize', sizeCanvas);
 
