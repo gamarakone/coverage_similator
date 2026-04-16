@@ -6,13 +6,13 @@ import { computeField, meanCoverage } from './rf-engine.js';
 
 const simplex = makeSimplex(42);
 export const wallStore = makeWallStore();
-wallStore.onChange(() => { rfDirty = true; });
+const _cancelWallDirty = wallStore.onChange(() => { rfDirty = true; });
 
 const state = {};
 let sensors = [];
 let roomMask = null;
 let rooms = [];
-let rfCache = null;      // Phase 2 stub
+let rfCache = null;
 let viewMode = 'rssi';   // 'rssi' | 'confidence'
 let showWalls = true;
 let noiseZ = 0;
@@ -188,6 +188,7 @@ function onChange() {
   readInputs();
   sizeCanvas();
   if (!getGLBInfo().glbScene) computeSensorGrid();
+  rfDirty = true;
 }
 
 ['width','length','target','ref','env','traffic','scale','opacity','sigma'].forEach(id =>
