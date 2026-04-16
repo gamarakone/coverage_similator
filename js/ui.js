@@ -1,4 +1,3 @@
-import * as THREE from 'three';
 import { makeSimplex } from './noise.js';
 import { makeWallStore } from './wall-store.js';
 import { loadGLB, detectRooms, getGLBInfo } from './room-detector.js';
@@ -124,8 +123,8 @@ function sizeCanvas() {
     const mPerPxX = state.X / canvas.width;
     const mPerPxY = state.Y / canvas.height;
     ({ roomMask, rooms } = detectRooms({ canvasW: canvas.width, canvasH: canvas.height, wallStore, mPerPxX, mPerPxY }));
-    renderRoomsList();
     computeSensorGrid();
+    renderRoomsList();
   }
 }
 
