@@ -18,6 +18,8 @@ let showWalls = true;
 let noiseZ = 0;
 let rfDirty = true;
 let canvasMode = 'select'; // 'select' | 'place' | 'drawwall' | 'erase'
+let dragSensor = null;    // { sensor, offsetX, offsetY }
+let wallDrawStart = null; // { mx, my } — start point for Draw Wall mode
 
 const canvas = document.getElementById('canvas');
 const ctx = canvas.getContext('2d');
@@ -200,6 +202,135 @@ function setMode(mode) {
   $('material-row').style.display = mode === 'drawwall' ? '' : 'none';
 }
 
+// --- Canvas helpers ---
+
+function canvasMToWorld(e) {
+  const rect = canvas.getBoundingClientRect();
+  const px = (e.clientX - rect.left) * (canvas.width  / rect.width);
+  const py = (e.clientY - rect.top)  * (canvas.height / rect.height);
+  return { mx: px * (state.X / canvas.width), my: py * (state.Y / canvas.height), px, py };
+}
+
+function nearestSensor(mx, my, thresholdM = 1.0) {
+  let best = null, bestD = Infinity;
+  for (const sp of sensors) {
+    const d = Math.hypot(sp.x - mx, sp.y - my);
+    if (d < bestD && d < thresholdM) { bestD = d; best = sp; }
+  }
+  return best;
+}
+
+function eraseNearestWall(mx, my) {
+  const all = wallStore.getAll();
+  let best = null, bestD = Infinity;
+  const THRESH_M = 1.5;
+  for (const s of all) {
+    const dx = s.x2 - s.x1, dy = s.y2 - s.y1;
+    const lenSq = dx*dx + dy*dy;
+    const t = lenSq > 0 ? Math.max(0, Math.min(1, ((mx-s.x1)*dx + (my-s.y1)*dy) / lenSq)) : 0;
+    const d = Math.hypot(mx - (s.x1 + t*dx), my - (s.y1 + t*dy));
+    if (d < bestD && d < THRESH_M) { bestD = d; best = s; }
+  }
+  if (best) { wallStore.remove(best.id); redetectRooms(); }
+}
+
+function redetectRooms() {
+  const { glbScene } = getGLBInfo();
+  if (!glbScene) return;
+  const mPerPxX = state.X / canvas.width, mPerPxY = state.Y / canvas.height;
+  ({ roomMask, rooms } = detectRooms({ canvasW: canvas.width, canvasH: canvas.height, wallStore, mPerPxX, mPerPxY }));
+  renderRoomsList();
+  rfDirty = true;
+}
+
+// --- Canvas mouse handlers ---
+
+function onCanvasMouseDown(e) {
+  e.preventDefault();
+  const { mx, my } = canvasMToWorld(e);
+
+  if (canvasMode === 'select') {
+    const sp = nearestSensor(mx, my);
+    if (sp) {
+      dragSensor = { sensor: sp, offsetX: sp.x - mx, offsetY: sp.y - my };
+      sensors.forEach(s => s.selected = false);
+      sp.selected = true;
+    } else {
+      sensors.forEach(s => s.selected = false);
+    }
+    rfDirty = true;
+  }
+
+  if (canvasMode === 'place') {
+    sensors.push({ x: mx, y: my, roomId: null, manual: true, selected: false });
+    $('m-count').textContent = sensors.length;
+    rfDirty = true;
+  }
+
+  if (canvasMode === 'drawwall') {
+    wallDrawStart = { mx, my };
+  }
+
+  if (canvasMode === 'erase') {
+    eraseNearestWall(mx, my);
+  }
+}
+
+function onCanvasMouseMove(e) {
+  if (canvasMode === 'select' && dragSensor) {
+    const { mx, my } = canvasMToWorld(e);
+    dragSensor.sensor.x = mx + dragSensor.offsetX;
+    dragSensor.sensor.y = my + dragSensor.offsetY;
+    rfDirty = true;
+  }
+}
+
+function onCanvasMouseUp(e) {
+  if (canvasMode === 'drawwall' && wallDrawStart) {
+    const { mx, my } = canvasMToWorld(e);
+    const material = $('wall-material').value;
+    const dx = mx - wallDrawStart.mx, dy = my - wallDrawStart.my;
+    const angle = Math.round(Math.atan2(dy, dx) / (Math.PI/36)) * (Math.PI/36);
+    const len   = Math.hypot(dx, dy);
+    const ex = wallDrawStart.mx + Math.cos(angle) * len;
+    const ey = wallDrawStart.my + Math.sin(angle) * len;
+    wallStore.add({ x1: wallDrawStart.mx, y1: wallDrawStart.my, x2: ex, y2: ey, material, source: 'manual' });
+    wallDrawStart = null;
+    redetectRooms();
+  }
+  dragSensor = null;
+}
+
+function onCanvasContextMenu(e) {
+  e.preventDefault();
+  if (canvasMode === 'select') {
+    const { mx, my } = canvasMToWorld(e);
+    const sp = nearestSensor(mx, my);
+    if (sp) {
+      sensors = sensors.filter(s => s !== sp);
+      $('m-count').textContent = sensors.length;
+      rfDirty = true;
+    }
+  }
+}
+
+function onKeyDown(e) {
+  if ((e.key === 'Delete' || e.key === 'Backspace') && canvasMode === 'select') {
+    const before = sensors.length;
+    sensors = sensors.filter(s => !s.selected);
+    if (sensors.length < before) { $('m-count').textContent = sensors.length; rfDirty = true; }
+  }
+  if ((e.key === 'z' || e.key === 'Z') && (e.ctrlKey || e.metaKey)) {
+    const manuals = wallStore.getAll().filter(s => s.source === 'manual');
+    if (manuals.length) {
+      wallStore.remove(manuals[manuals.length - 1].id);
+      redetectRooms();
+    }
+  }
+}
+
+// --- Event wiring ---
+
 ['width','length','target','ref','env','traffic','scale','opacity','sigma'].forEach(id =>
   $(id).addEventListener('input', onChange)
 );
@@ -223,6 +354,12 @@ $('glb').addEventListener('change', async (e) => {
   }
 });
 window.addEventListener('resize', sizeCanvas);
+
+canvas.addEventListener('mousedown',    onCanvasMouseDown);
+canvas.addEventListener('mousemove',    onCanvasMouseMove);
+canvas.addEventListener('mouseup',      onCanvasMouseUp);
+canvas.addEventListener('contextmenu',  onCanvasContextMenu);
+document.addEventListener('keydown',    onKeyDown);
 
 $('btn-rssi').addEventListener('click', () => {
   viewMode = 'rssi';
