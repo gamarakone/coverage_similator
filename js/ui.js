@@ -3,6 +3,7 @@ import { makeWallStore } from './wall-store.js';
 import { loadGLB, detectRooms, getGLBInfo } from './room-detector.js';
 import { render } from './renderer.js';
 import { computeField, meanCoverage } from './rf-engine.js';
+import { greedyOptimize } from './optimizer.js';
 
 const simplex = makeSimplex(42);
 export const wallStore = makeWallStore();
@@ -371,6 +372,31 @@ $('btn-conf').addEventListener('click', () => {
   viewMode = 'confidence';
   $('btn-conf').style.background = '#2f81f7'; $('btn-conf').style.color = '#fff'; $('btn-conf').style.border = 'none';
   $('btn-rssi').style.background = '#0d1117'; $('btn-rssi').style.color = '#8b949e'; $('btn-rssi').style.border = '1px solid #30363d';
+});
+
+$('covtarget').addEventListener('input', () => {
+  $('v-covtarget').textContent = $('covtarget').value;
+});
+
+$('btn-optimize').addEventListener('click', () => {
+  if (!roomMask) { alert('Load a floor plan first.'); return; }
+  const lockedSensors = sensors.filter(s => s.manual);
+  const newSensors = greedyOptimize({
+    roomMask, canvasW: canvas.width, canvasH: canvas.height,
+    wallStore, lockedSensors,
+    state,
+    targetCoverage: +$('covtarget').value / 100,
+    maxSensors: +$('maxsensors').value,
+  });
+  sensors = [...lockedSensors, ...newSensors];
+  $('m-count').textContent = sensors.length;
+  rfDirty = true;
+});
+
+$('btn-clearauto').addEventListener('click', () => {
+  sensors = sensors.filter(s => s.manual);
+  $('m-count').textContent = sensors.length;
+  rfDirty = true;
 });
 
 readInputs();
