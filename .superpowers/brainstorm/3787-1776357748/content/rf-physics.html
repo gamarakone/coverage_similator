@@ -1,0 +1,67 @@
+<h2>RF Physics Design</h2>
+<p class="subtitle">The core upgrade — from pure distance to ray-traced wall-attenuated propagation</p>
+
+<div style="margin-top:20px;background:#0d1117;border:1px solid #2f81f7;border-radius:8px;padding:18px">
+  <div class="label" style="color:#2f81f7">RSSI Model (per pixel, per sensor)</div>
+  <div style="font-family:'SF Mono',Menlo,monospace;font-size:14px;color:#e6edf3;margin:12px 0;padding:12px;background:#000;border-radius:6px;line-height:2">
+    RSSI = A − 10·n·log₁₀(d) − Σ WAF(materialᵢ)
+  </div>
+  <p style="font-size:12px;color:#8b949e;margin:0;line-height:1.7">
+    <strong style="color:#e6edf3">A</strong> = reference power at 1 m (dBm) &nbsp;·&nbsp;
+    <strong style="color:#e6edf3">n</strong> = path loss exponent &nbsp;·&nbsp;
+    <strong style="color:#e6edf3">d</strong> = Euclidean distance (m) &nbsp;·&nbsp;
+    <strong style="color:#e6edf3">WAF</strong> = wall attenuation factor for each wall crossed
+  </p>
+</div>
+
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px">
+
+  <div style="background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:16px">
+    <div class="label">Wall Attenuation Factors (WAF)</div>
+    <table style="width:100%;font-size:12px;color:#e6edf3;border-collapse:collapse;margin-top:10px">
+      <tr style="color:#8b949e;border-bottom:1px solid #30363d">
+        <th style="text-align:left;padding:4px 0">Material</th>
+        <th style="text-align:right;padding:4px 0">Loss (dB)</th>
+        <th style="text-align:right;padding:4px 0">Source</th>
+      </tr>
+      <tr style="border-bottom:1px solid #1c2128"><td style="padding:5px 0">Drywall / partition</td><td style="text-align:right;color:#26c281">−3 dB</td><td style="text-align:right;color:#8b949e">IEEE 802.11</td></tr>
+      <tr style="border-bottom:1px solid #1c2128"><td style="padding:5px 0">Glass / window</td><td style="text-align:right;color:#26c281">−2 dB</td><td style="text-align:right;color:#8b949e">Measured</td></tr>
+      <tr style="border-bottom:1px solid #1c2128"><td style="padding:5px 0">Brick / CMU</td><td style="text-align:right;color:#f5d000">−8 dB</td><td style="text-align:right;color:#8b949e">ITU-R P.1238</td></tr>
+      <tr style="border-bottom:1px solid #1c2128"><td style="padding:5px 0">Concrete</td><td style="text-align:right;color:#ff6a00">−15 dB</td><td style="text-align:right;color:#8b949e">ITU-R P.1238</td></tr>
+      <tr><td style="padding:5px 0">Metal / elevator</td><td style="text-align:right;color:#b00000">−25 dB</td><td style="text-align:right;color:#8b949e">Empirical</td></tr>
+    </table>
+    <p style="font-size:11px;color:#8b949e;margin:10px 0 0">User can assign material type per wall segment. Default for auto-detected walls: <em>Drywall</em>.</p>
+  </div>
+
+  <div style="background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:16px">
+    <div class="label">Coverage Confidence Map</div>
+    <p style="font-size:12px;color:#e6edf3;margin:10px 0 8px">Shadow fading is log-normal. Given mean RSSI and standard deviation σ, the probability that actual received power exceeds the threshold is:</p>
+    <div style="font-family:'SF Mono',Menlo,monospace;font-size:13px;color:#2f81f7;padding:10px;background:#000;border-radius:6px;text-align:center">
+      P(coverage) = Φ( (RSSI_mean − T) / σ )
+    </div>
+    <p style="font-size:12px;color:#8b949e;margin:10px 0 0;line-height:1.6">
+      σ = 6–8 dB typical indoor shadow fading (user-adjustable).<br>
+      Φ = standard normal CDF.<br>
+      Output: 0–100% per pixel, rendered as blue→green gradient.<br>
+      Panel shows area-weighted mean coverage %.
+    </p>
+  </div>
+
+</div>
+
+<div style="margin-top:16px;background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:16px">
+  <div class="label">Ray Casting Implementation</div>
+  <p style="font-size:12px;color:#e6edf3;margin:10px 0 8px;line-height:1.7">
+    For each canvas pixel, cast a line segment to each sensor. Test against the wall-store segment list using 2D line-segment intersection. Each crossed wall contributes its WAF. The check runs on a <strong>downsampled grid</strong> (every 4th pixel) and bilinearly interpolates — this keeps it real-time without a Web Worker. Full-resolution recompute runs on demand (export / final render).
+  </p>
+  <div style="display:flex;gap:12px;font-size:12px;color:#8b949e">
+    <div style="flex:1;padding:8px;background:#161b22;border-radius:4px">
+      <strong style="color:#e6edf3">Performance target</strong><br>
+      &lt;100 ms for 900×600 canvas, ≤20 sensors, ≤50 wall segments at 4× downsample
+    </div>
+    <div style="flex:1;padding:8px;background:#161b22;border-radius:4px">
+      <strong style="color:#e6edf3">Fallback</strong><br>
+      If wall count &gt; 200, switch to pixel-space wall mask lookup instead of per-ray segment intersection
+    </div>
+  </div>
+</div>

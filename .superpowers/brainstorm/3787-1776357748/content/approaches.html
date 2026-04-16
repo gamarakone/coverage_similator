@@ -1,0 +1,49 @@
+<h2>Three Approaches to Upgrading the Simulator</h2>
+<p class="subtitle">Pick the one that fits your goals best — or let me know what you'd combine</p>
+
+<div class="options">
+
+  <div class="option" data-choice="a" onclick="toggleSelect(this)">
+    <div class="letter">A</div>
+    <div class="content">
+      <h3>Incremental — layer features onto the existing file</h3>
+      <p>Add ray casting, wall attenuation, optimization, and manual editing directly into <code>index.html</code>. No restructuring — just extend what's there.</p>
+      <div class="pros-cons" style="margin-top:10px">
+        <div class="pros"><h4>Pros</h4><ul><li>Fastest to ship</li><li>Zero refactor risk</li><li>Still single-file deployable</li></ul></div>
+        <div class="cons"><h4>Cons</h4><ul><li>File grows to ~3000+ lines</li><li>Hard to test individual subsystems</li><li>Technical debt accumulates fast</li></ul></ul></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="option" data-choice="b" onclick="toggleSelect(this)">
+    <div class="letter">B</div>
+    <div class="content">
+      <h3>Modular ES Modules — no build step ⭐ Recommended</h3>
+      <p>Split into focused modules (<code>rf-engine.js</code>, <code>room-detector.js</code>, <code>optimizer.js</code>, <code>renderer.js</code>, <code>ui.js</code>) loaded via <code>importmap</code>. <code>index.html</code> becomes a thin shell. No bundler needed.</p>
+      <div class="pros-cons" style="margin-top:10px">
+        <div class="pros"><h4>Pros</h4><ul><li>Each module is understandable in isolation</li><li>Still zero build toolchain</li><li>Easy to test/swap individual pieces</li><li>Correct scope for this project</li></ul></div>
+        <div class="cons"><h4>Cons</h4><ul><li>Requires a local HTTP server to develop (CORS on ES modules)</li><li>More files to manage</li></ul></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="option" data-choice="c" onclick="toggleSelect(this)">
+    <div class="letter">C</div>
+    <div class="content">
+      <h3>Full SPA — Vite + React (or Svelte)</h3>
+      <p>Proper front-end stack with state management, component tree, hot reload, and bundled output. Standard for production tools.</p>
+      <div class="pros-cons" style="margin-top:10px">
+        <div class="pros"><h4>Pros</h4><ul><li>Best developer experience</li><li>Easiest to scale long-term</li><li>Ecosystem support (UI libs, testing)</li></ul></div>
+        <div class="cons"><h4>Cons</h4><ul><li>Overkill for a Canvas-heavy physics tool</li><li>Build toolchain adds friction</li><li>Most of the heavy lifting is still plain JS math</li></ul></div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<div style="margin-top:20px;background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:16px">
+  <h3 style="margin:0 0 8px;font-size:12px;color:#8b949e;text-transform:uppercase;letter-spacing:.05em">Why B is the right call</h3>
+  <p style="margin:0;font-size:13px;color:#e6edf3;line-height:1.6">
+    The hard work here is math (ray casting, optimization, flood-fill) — not UI framework features. ES modules give clean separation with zero toolchain tax. A <code>python -m http.server</code> or VS Code Live Server is all you need to develop. The simulator stays deployable as a static folder on any host.
+  </p>
+</div>

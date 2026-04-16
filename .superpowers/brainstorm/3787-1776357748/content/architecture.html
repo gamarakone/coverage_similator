@@ -1,0 +1,85 @@
+<h2>Module Architecture</h2>
+<p class="subtitle">Seven focused modules — each with one clear job</p>
+
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:20px">
+
+  <div style="background:#0d1117;border:1px solid #2f81f7;border-radius:8px;padding:16px">
+    <div class="label" style="color:#2f81f7">rf-engine.js</div>
+    <h3 style="margin:6px 0 8px">RF Propagation Engine</h3>
+    <p style="font-size:12px;color:#8b949e;margin:0 0 8px">The core physics. Everything else is plumbing.</p>
+    <ul style="font-size:12px;color:#e6edf3;margin:0;padding:0 0 0 14px;line-height:1.9">
+      <li>Ray-cast from each pixel to each sensor</li>
+      <li>Count wall crossings, apply per-material dB loss</li>
+      <li>Log-distance path loss + wall attenuation sum</li>
+      <li>P(coverage) = Φ((RSSI_mean − threshold) / σ_shadow)</li>
+      <li>Returns RSSI and confidence per pixel</li>
+    </ul>
+  </div>
+
+  <div style="background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:16px">
+    <div class="label" style="color:#8b949e">room-detector.js</div>
+    <h3 style="margin:6px 0 8px">Room Detector</h3>
+    <p style="font-size:12px;color:#8b949e;margin:0 0 8px">Existing logic, cleaned up + manual draw support.</p>
+    <ul style="font-size:12px;color:#e6edf3;margin:0;padding:0 0 0 14px;line-height:1.9">
+      <li>Binarise GLB render → wall pixels</li>
+      <li>Axis-aligned run detection + virtual wall healing</li>
+      <li>Flood-fill → room mask</li>
+      <li><strong>New:</strong> accept manual wall segments from UI</li>
+      <li><strong>New:</strong> re-run flood-fill after manual edits</li>
+    </ul>
+  </div>
+
+  <div style="background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:16px">
+    <div class="label" style="color:#8b949e">optimizer.js</div>
+    <h3 style="margin:6px 0 8px">Placement Optimizer</h3>
+    <p style="font-size:12px;color:#8b949e;margin:0 0 8px">Greedy coverage maximization — fast and predictable.</p>
+    <ul style="font-size:12px;color:#e6edf3;margin:0;padding:0 0 0 14px;line-height:1.9">
+      <li>Candidate grid at ½-sensor-radius spacing</li>
+      <li>Each step: place sensor at point covering most uncovered pixels</li>
+      <li>Stop at target coverage % or sensor count limit</li>
+      <li>Works alongside manual placements (fixed sensors locked)</li>
+    </ul>
+  </div>
+
+  <div style="background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:16px">
+    <div class="label" style="color:#8b949e">wall-store.js</div>
+    <h3 style="margin:6px 0 8px">Wall Store</h3>
+    <p style="font-size:12px;color:#8b949e;margin:0 0 8px">Single source of truth for all wall geometry.</p>
+    <ul style="font-size:12px;color:#e6edf3;margin:0;padding:0 0 0 14px;line-height:1.9">
+      <li>Holds detected + virtual + manual wall segments</li>
+      <li>Each segment carries material type + dB loss</li>
+      <li>Exposes spatial index for fast ray intersection</li>
+      <li>Observable — notifies RF engine + renderer on change</li>
+    </ul>
+  </div>
+
+  <div style="background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:16px">
+    <div class="label" style="color:#8b949e">renderer.js</div>
+    <h3 style="margin:6px 0 8px">Renderer</h3>
+    <p style="font-size:12px;color:#8b949e;margin:0 0 8px">Canvas compositing only — no physics knowledge.</p>
+    <ul style="font-size:12px;color:#e6edf3;margin:0;padding:0 0 0 14px;line-height:1.9">
+      <li>Composites: GLB plan → heatmap/confidence → walls → sensors</li>
+      <li>Heatmap mode: RSSI colour gradient (existing)</li>
+      <li>Confidence mode: blue→green P(coverage) map</li>
+      <li>Wall overlay: detected (cyan), virtual (magenta), manual (yellow)</li>
+      <li>Sensor markers: draggable, selected state</li>
+    </ul>
+  </div>
+
+  <div style="background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:16px">
+    <div class="label" style="color:#8b949e">ui.js + index.html</div>
+    <h3 style="margin:6px 0 8px">UI Shell</h3>
+    <p style="font-size:12px;color:#8b949e;margin:0 0 8px">Thin glue layer. State flows down, events flow up.</p>
+    <ul style="font-size:12px;color:#e6edf3;margin:0;padding:0 0 0 14px;line-height:1.9">
+      <li>Panel sliders + material selector + mode toggles</li>
+      <li>Canvas mouse: click-to-place, drag sensors, draw walls</li>
+      <li>Export button: JSON coords + PNG snapshot</li>
+      <li>Coverage % readout (from confidence map)</li>
+    </ul>
+  </div>
+
+</div>
+
+<div style="margin-top:16px;background:#161b22;border:1px solid #30363d;border-radius:8px;padding:14px;font-size:12px;color:#8b949e">
+  <strong style="color:#e6edf3">Data flow:</strong> UI events → state update → rf-engine recomputes pixel buffer (Web Worker optional) → renderer draws frame. Wall edits → wall-store → room-detector re-runs flood-fill → rf-engine invalidated.
+</div>

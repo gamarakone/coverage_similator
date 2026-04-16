@@ -1,0 +1,59 @@
+<h2>Implementation Phasing</h2>
+<p class="subtitle">Four phases — each ships a working, testable simulator</p>
+
+<div style="margin-top:20px;display:flex;flex-direction:column;gap:14px">
+
+  <div style="background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:16px;display:flex;gap:16px;align-items:flex-start">
+    <div style="background:#161b22;border:1px solid #2f81f7;border-radius:6px;padding:8px 14px;font-size:20px;font-weight:700;color:#2f81f7;flex-shrink:0">1</div>
+    <div>
+      <h3 style="margin:0 0 6px">Modularise — extract current code into ES modules</h3>
+      <p style="font-size:12px;color:#8b949e;margin:0 0 8px">Zero behaviour change. Split index.html into: noise.js, room-detector.js, wall-store.js, renderer.js, ui.js. Verify simulator works identically.</p>
+      <div style="font-size:11px;color:#26c281">Deliverable: same simulator, clean module boundaries</div>
+    </div>
+  </div>
+
+  <div style="background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:16px;display:flex;gap:16px;align-items:flex-start">
+    <div style="background:#161b22;border:1px solid #2f81f7;border-radius:6px;padding:8px 14px;font-size:20px;font-weight:700;color:#2f81f7;flex-shrink:0">2</div>
+    <div>
+      <h3 style="margin:0 0 6px">RF Engine — ray casting + wall attenuation + confidence map</h3>
+      <p style="font-size:12px;color:#8b949e;margin:0 0 8px">Build rf-engine.js with ray-segment intersection, WAF table, and P(coverage) via normal CDF. Replace the existing per-pixel RSSI loop. Add confidence map toggle to panel.</p>
+      <div style="font-size:11px;color:#26c281">Deliverable: walls visibly block signal; confidence % shown in panel</div>
+    </div>
+  </div>
+
+  <div style="background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:16px;display:flex;gap:16px;align-items:flex-start">
+    <div style="background:#161b22;border:1px solid #2f81f7;border-radius:6px;padding:8px 14px;font-size:20px;font-weight:700;color:#2f81f7;flex-shrink:0">3</div>
+    <div>
+      <h3 style="margin:0 0 6px">Interaction — click-to-place, drag, draw/erase walls</h3>
+      <p style="font-size:12px;color:#8b949e;margin:0 0 8px">Add canvas mode toolbar (Select / Place / Draw Wall / Erase). Wire manual wall segments into wall-store → flood-fill re-run. Drag-to-reposition sensors. Material picker per wall segment.</p>
+      <div style="font-size:11px;color:#26c281">Deliverable: full manual editing capability</div>
+    </div>
+  </div>
+
+  <div style="background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:16px;display:flex;gap:16px;align-items:flex-start">
+    <div style="background:#161b22;border:1px solid #2f81f7;border-radius:6px;padding:8px 14px;font-size:20px;font-weight:700;color:#2f81f7;flex-shrink:0">4</div>
+    <div>
+      <h3 style="margin:0 0 6px">Optimizer + Export</h3>
+      <p style="font-size:12px;color:#8b949e;margin:0 0 8px">Build optimizer.js (greedy coverage maximization). Add Run Optimizer / Clear Auto buttons. Wire export: JSON, CSV, PNG. Add σ (shadow fading std dev) slider. Multi-floor stub: data model accepts floor index, UI shows "Floor 1 of 1".</p>
+      <div style="font-size:11px;color:#26c281">Deliverable: full state-of-the-art planning tool</div>
+    </div>
+  </div>
+
+</div>
+
+<div style="margin-top:16px;background:#161b22;border:1px solid #30363d;border-radius:8px;padding:14px;font-size:12px;color:#8b949e">
+  <strong style="color:#e6edf3">File structure after phase 1:</strong>
+  <div style="font-family:'SF Mono',Menlo,monospace;font-size:11px;margin-top:8px;line-height:1.9;color:#e6edf3">
+    coverage_similator/<br>
+    ├── index.html &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;← thin shell + importmap<br>
+    ├── js/<br>
+    │ &nbsp;&nbsp;├── noise.js<br>
+    │ &nbsp;&nbsp;├── wall-store.js<br>
+    │ &nbsp;&nbsp;├── room-detector.js<br>
+    │ &nbsp;&nbsp;├── rf-engine.js<br>
+    │ &nbsp;&nbsp;├── optimizer.js<br>
+    │ &nbsp;&nbsp;├── renderer.js<br>
+    │ &nbsp;&nbsp;└── ui.js<br>
+    └── (GLB files dropped here for testing)
+  </div>
+</div>

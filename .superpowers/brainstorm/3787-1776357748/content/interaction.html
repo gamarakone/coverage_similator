@@ -1,0 +1,67 @@
+<h2>Interaction & Editing Design</h2>
+<p class="subtitle">Canvas mouse modes — one active at a time, toggled from the panel toolbar</p>
+
+<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:20px">
+
+  <div style="background:#0d1117;border:2px solid #2f81f7;border-radius:8px;padding:14px;text-align:center">
+    <div style="font-size:22px;margin-bottom:6px">🔵</div>
+    <div class="label" style="color:#2f81f7">Select</div>
+    <p style="font-size:11px;color:#8b949e;margin:8px 0 0;line-height:1.6">Click sensor to select/deselect. Drag to reposition. Delete key removes. Right-click → context menu (lock, delete).</p>
+  </div>
+
+  <div style="background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:14px;text-align:center">
+    <div style="font-size:22px;margin-bottom:6px">📍</div>
+    <div class="label">Place Sensor</div>
+    <p style="font-size:11px;color:#8b949e;margin:8px 0 0;line-height:1.6">Click anywhere on floor to place a sensor. Placed sensors are "manual" — optimizer treats them as fixed anchors.</p>
+  </div>
+
+  <div style="background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:14px;text-align:center">
+    <div style="font-size:22px;margin-bottom:6px">✏️</div>
+    <div class="label">Draw Wall</div>
+    <p style="font-size:11px;color:#8b949e;margin:8px 0 0;line-height:1.6">Click start → click end to draw a wall segment. Choose material from dropdown before drawing. Snaps to 5° increments. Undo with Ctrl+Z.</p>
+  </div>
+
+  <div style="background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:14px;text-align:center">
+    <div style="font-size:22px;margin-bottom:6px">🗑</div>
+    <div class="label">Erase Wall</div>
+    <p style="font-size:11px;color:#8b949e;margin:8px 0 0;line-height:1.6">Click near a wall segment to delete it. Works on detected, virtual, and manual walls. Re-runs flood-fill automatically.</p>
+  </div>
+
+</div>
+
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px">
+
+  <div style="background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:16px">
+    <div class="label">Optimizer Controls (panel)</div>
+    <ul style="font-size:12px;color:#e6edf3;margin:10px 0 0;padding:0 0 0 14px;line-height:2">
+      <li><strong>Target coverage %</strong> slider (default 95%)</li>
+      <li><strong>Max sensors</strong> cap (optional hard limit)</li>
+      <li><strong>Run Optimizer</strong> button → greedy placement fills to target</li>
+      <li><strong>Clear auto</strong> button → removes optimizer-placed sensors, keeps manual</li>
+      <li>Manual sensors shown as white circles, auto as blue</li>
+    </ul>
+  </div>
+
+  <div style="background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:16px">
+    <div class="label">Export (panel)</div>
+    <ul style="font-size:12px;color:#e6edf3;margin:10px 0 0;padding:0 0 0 14px;line-height:2">
+      <li><strong>Export JSON</strong> → sensor coords + room IDs + coverage %</li>
+      <li><strong>Export PNG</strong> → full-res canvas snapshot (heatmap or confidence)</li>
+      <li><strong>Export CSV</strong> → sensor list for import into deployment tools</li>
+      <li>All exports include RF params as metadata</li>
+    </ul>
+  </div>
+
+</div>
+
+<div style="margin-top:16px;background:#161b22;border:1px solid #30363d;border-radius:8px;padding:14px">
+  <div class="label">View Toggles (panel)</div>
+  <div style="display:flex;gap:10px;margin-top:10px;flex-wrap:wrap">
+    <div style="background:#0d1117;border:1px solid #2f81f7;border-radius:4px;padding:6px 12px;font-size:12px;color:#2f81f7">RSSI Heatmap</div>
+    <div style="background:#0d1117;border:1px solid #30363d;border-radius:4px;padding:6px 12px;font-size:12px;color:#8b949e">Confidence Map</div>
+    <div style="background:#0d1117;border:1px solid #30363d;border-radius:4px;padding:6px 12px;font-size:12px;color:#8b949e">Show Walls</div>
+    <div style="background:#0d1117;border:1px solid #30363d;border-radius:4px;padding:6px 12px;font-size:12px;color:#8b949e">Show Rooms</div>
+    <div style="background:#0d1117;border:1px solid #30363d;border-radius:4px;padding:6px 12px;font-size:12px;color:#8b949e">Animate Noise</div>
+  </div>
+  <p style="font-size:11px;color:#8b949e;margin:10px 0 0">RSSI Heatmap and Confidence Map are mutually exclusive. All others stack.</p>
+</div>

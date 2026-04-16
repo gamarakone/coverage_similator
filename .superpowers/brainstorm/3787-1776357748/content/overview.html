@@ -1,0 +1,43 @@
+<h2>BLE Coverage Simulator — Current vs Possible</h2>
+<p class="subtitle">Where does it stand today, and where could it go?</p>
+
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:24px">
+
+  <div style="background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:20px">
+    <h3 style="color:#8b949e;margin:0 0 14px;font-size:13px;text-transform:uppercase;letter-spacing:.05em">What it does today</h3>
+    <ul style="margin:0;padding:0 0 0 16px;font-size:13px;line-height:2;color:#e6edf3">
+      <li>Log-distance path loss model (RSSI = A − 10n·log d)</li>
+      <li>Simplex noise for animated multipath fading</li>
+      <li>GLB/GLTF floor plan import (Three.js)</li>
+      <li>Flood-fill room detection from rendered walls</li>
+      <li>Per-room sensor grid placement</li>
+      <li>Traffic slider → effective n adjustment</li>
+      <li>RSSI heatmap on 2D canvas</li>
+      <li>Sensor count + coordinate readout</li>
+    </ul>
+  </div>
+
+  <div style="background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:20px">
+    <h3 style="color:#2f81f7;margin:0 0 14px;font-size:13px;text-transform:uppercase;letter-spacing:.05em">What state-of-the-art adds</h3>
+    <ul style="margin:0;padding:0 0 0 16px;font-size:13px;line-height:2;color:#e6edf3">
+      <li>Wall material attenuation (concrete vs drywall vs glass)</li>
+      <li>Ray-based propagation (walls actually block signal)</li>
+      <li>Sensor placement optimization (not just uniform grid)</li>
+      <li>Multi-floor / 3D propagation</li>
+      <li>Configurable beacon TX power + antenna pattern</li>
+      <li>Coverage confidence map (% probability above threshold)</li>
+      <li>Export: JSON sensor coords, coverage report, PNG</li>
+      <li>Click-to-place / drag sensors manually</li>
+    </ul>
+  </div>
+
+</div>
+
+<div style="margin-top:24px;background:#161b22;border:1px solid #30363d;border-radius:8px;padding:16px">
+  <h3 style="margin:0 0 10px;font-size:13px;color:#8b949e;text-transform:uppercase;letter-spacing:.05em">Biggest gap: walls don't block signal</h3>
+  <p style="margin:0;font-size:13px;color:#e6edf3;line-height:1.6">
+    Today the heatmap is computed purely on distance — a sensor in Room A illuminates Room B through the wall at the same power as if there were no wall. The flood-fill groups sensors per-room, but that's a coarse approximation. Real tools (Ekahau, iBwave) raytrace each pixel against wall polygons and apply per-material dB loss (e.g. drywall −3 dB, concrete −15 dB). This single change would make the output dramatically more accurate.
+  </p>
+</div>
+
+<p style="margin-top:20px;font-size:12px;color:#8b949e;text-align:center">Continuing in terminal with first question →</p>
