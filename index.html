@@ -117,11 +117,34 @@
     margin: 6px 0 4px;
   }
   .legend .range { display: flex; justify-content: space-between; color: var(--muted); }
+  .mode-btn {
+    padding: 5px; font-size: 11px; background: #0d1117; color: #8b949e;
+    border: 1px solid #30363d; border-radius: 4px; cursor: pointer;
+  }
+  .active-mode { background: #2f81f7; color: #fff; border-color: #2f81f7; }
 </style>
 </head>
 <body>
 <div id="panel">
   <h1>BLE Coverage Simulator</h1>
+
+  <h2>Edit Mode</h2>
+  <div id="toolbar" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:4px">
+    <button id="mode-select"   class="mode-btn active-mode">Select</button>
+    <button id="mode-place"    class="mode-btn">Place Sensor</button>
+    <button id="mode-drawwall" class="mode-btn">Draw Wall</button>
+    <button id="mode-erase"    class="mode-btn">Erase Wall</button>
+  </div>
+  <div class="field" id="material-row" style="display:none">
+    <label>Wall material</label>
+    <select id="wall-material">
+      <option value="drywall">Drywall (−3 dB)</option>
+      <option value="glass">Glass (−2 dB)</option>
+      <option value="brick">Brick (−8 dB)</option>
+      <option value="concrete">Concrete (−15 dB)</option>
+      <option value="metal">Metal (−25 dB)</option>
+    </select>
+  </div>
 
   <h2>Floor plan</h2>
   <div class="field">

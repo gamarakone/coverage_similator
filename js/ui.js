@@ -17,6 +17,7 @@ let viewMode = 'rssi';   // 'rssi' | 'confidence'
 let showWalls = true;
 let noiseZ = 0;
 let rfDirty = true;
+let canvasMode = 'select'; // 'select' | 'place' | 'drawwall' | 'erase'
 
 const canvas = document.getElementById('canvas');
 const ctx = canvas.getContext('2d');
@@ -191,8 +192,19 @@ function onChange() {
   rfDirty = true;
 }
 
+function setMode(mode) {
+  canvasMode = mode;
+  document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active-mode'));
+  $(`mode-${mode}`).classList.add('active-mode');
+  canvas.style.cursor = (mode === 'select') ? 'default' : 'crosshair';
+  $('material-row').style.display = mode === 'drawwall' ? '' : 'none';
+}
+
 ['width','length','target','ref','env','traffic','scale','opacity','sigma'].forEach(id =>
   $(id).addEventListener('input', onChange)
+);
+['select','place','drawwall','erase'].forEach(m =>
+  $(`mode-${m}`).addEventListener('click', () => setMode(m))
 );
 $('glb').addEventListener('change', async (e) => {
   const file = e.target.files && e.target.files[0];
