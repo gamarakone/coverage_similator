@@ -79,7 +79,7 @@ function computeSensorGrid() {
           const py = Math.round(y / mPerPxY);
           if (px < 0 || py < 0 || px >= W || py >= H) continue;
           if (roomMask[py * W + px] !== room.id) continue;
-          sensors.push({ x, y, roomId: room.id });
+          sensors.push({ x, y, roomId: room.id, manual: false, floorIndex: 0 });
         }
       }
     }
@@ -90,7 +90,7 @@ function computeSensorGrid() {
     const stepY = state.Y / rowsN;
     for (let r = 0; r < rowsN; r++) {
       for (let c = 0; c < cols; c++) {
-        sensors.push({ x: stepX * (c + 0.5), y: stepY * (r + 0.5), roomId: null });
+        sensors.push({ x: stepX * (c + 0.5), y: stepY * (r + 0.5), roomId: null, manual: false, floorIndex: 0 });
       }
     }
   }
@@ -263,7 +263,7 @@ function onCanvasMouseDown(e) {
   }
 
   if (canvasMode === 'place') {
-    sensors.push({ x: mx, y: my, roomId: null, manual: true, selected: false });
+    sensors.push({ x: mx, y: my, roomId: null, manual: true, selected: false, floorIndex: 0 });
     $('m-count').textContent = sensors.length;
     rfDirty = true;
   }
@@ -401,7 +401,7 @@ $('btn-optimize').addEventListener('click', () => {
     targetCoverage: +$('covtarget').value / 100,
     maxSensors: +$('maxsensors').value,
   });
-  sensors = [...lockedSensors, ...newSensors];
+  sensors = [...lockedSensors, ...newSensors.map(s => ({ ...s, floorIndex: 0 }))];
   $('m-count').textContent = sensors.length;
   rfDirty = true;
 });
