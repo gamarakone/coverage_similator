@@ -202,6 +202,7 @@
 <script type="module">
 import { makeSimplex } from './js/noise.js';
 import { loadGLB, detectRooms, getGLBInfo } from './js/room-detector.js';
+import { render, rssiToColor } from './js/renderer.js';
 
 const simplex = makeSimplex(42);
 
@@ -372,55 +373,24 @@ function renderRoomsList() {
   $('rooms-detail').textContent = lines.join('\n');
 }
 
-/* --- RSSI → color: soft gradient from dead-zone to strong signal --- */
-function rssiToColor(rssi) {
-  const lo = state.target - 10;
-  const hi = -40;
-  let t = (rssi - lo) / (hi - lo);
-  if (t < 0) t = 0; else if (t > 1) t = 1;
-
-  const stops = [
-    [0.00,   0,   0,   0],
-    [0.15, 120,   0,   0],
-    [0.35, 255, 106,   0],
-    [0.55, 245, 208,   0],
-    [0.80,  38, 194, 129],
-    [1.00,   0, 255, 136],
-  ];
-  for (let i = 1; i < stops.length; i++) {
-    if (t <= stops[i][0]) {
-      const a = stops[i-1], b = stops[i];
-      const k = (t - a[0]) / (b[0] - a[0]);
-      return [
-        a[1] + (b[1]-a[1]) * k,
-        a[2] + (b[2]-a[2]) * k,
-        a[3] + (b[3]-a[3]) * k,
-      ];
-    }
-  }
-  return [0, 255, 136];
-}
-
-/* --- Per-frame render ---
+/* --- Legacy pixel fill (compositing + wall overlay + sensors moved to renderer.js) ---
    For each pixel (converted to metres):
      1) compute RSSI from every sensor via log-distance path loss
      2) take the max (dominant-sensor / redundancy model)
      3) add animated 3D simplex noise mapped to ±8 dBm for multipath
 */
-function render() {
+function _legacyRender() {
   const W = canvas.width, H = canvas.height;
   const pxToM_x = state.X / W;
   const pxToM_y = state.Y / H;
   const n = state.nEff;
   const A = state.A;
+  const noiseScale = 0.6;
   const NOISE_AMPL_DB = 8;
-  const noiseScale = 0.6;  // ~ few cycles per metre → realistic multipath grain
-
   const buf = imageData.data;
-  const useMask = !!(roomMask && rooms.length);
 
-  // Pre-group sensors by room so per-pixel loops only walk same-room sensors
-  // (walls block RF, so out-of-room sensors shouldn't contribute).
+  // Group sensors by room (existing logic)
+  const useMask = !!(roomMask && rooms.length);
   let sensorsByRoom = null;
   if (useMask) {
     sensorsByRoom = new Map();
@@ -439,66 +409,29 @@ function render() {
       let roomSensors = sensors;
       if (useMask) {
         const rId = roomMask[py * W + px];
-        if (!rId) { // wall/outside — leave transparent so GLB shows through
-          buf[idx] = 0; buf[idx+1] = 0; buf[idx+2] = 0; buf[idx+3] = 0;
+        if (!rId) {
+          buf[idx]=0; buf[idx+1]=0; buf[idx+2]=0; buf[idx+3]=0;
           continue;
         }
         roomSensors = sensorsByRoom.get(rId) || [];
       }
 
       let best = -Infinity;
-      for (let i = 0; i < roomSensors.length; i++) {
-        const dx = x - roomSensors[i].x;
-        const dy = y - roomSensors[i].y;
-        const d = Math.sqrt(dx*dx + dy*dy);
-        const dd = d < 0.3 ? 0.3 : d;  // avoid log(0) at sensor location
-        const r = A - 10 * n * Math.log10(dd);
+      for (const sp of roomSensors) {
+        const dx = x - sp.x, dy = y - sp.y;
+        const d = Math.max(Math.sqrt(dx*dx + dy*dy), 0.3);
+        const r = A - 10 * n * Math.log10(d);
         if (r > best) best = r;
       }
       if (best === -Infinity) {
-        buf[idx] = 0; buf[idx+1] = 0; buf[idx+2] = 0; buf[idx+3] = 0;
+        buf[idx]=0; buf[idx+1]=0; buf[idx+2]=0; buf[idx+3]=0;
         continue;
       }
-
       const ns = simplex.noise3(x * noiseScale, y * noiseScale, noiseZ);
-      const rssi = best + ns * NOISE_AMPL_DB;
-
-      const [r, g, b] = rssiToColor(rssi);
-      buf[idx]     = r;
-      buf[idx + 1] = g;
-      buf[idx + 2] = b;
-      buf[idx + 3] = 255;
+      const rssiVal = best + ns * NOISE_AMPL_DB;
+      const [r, g, b] = rssiToColor(rssiVal, state.target);
+      buf[idx]=r; buf[idx+1]=g; buf[idx+2]=b; buf[idx+3]=255;
     }
-  }
-  // Composite: GLB plan (if loaded) → heatmap (with opacity) → sensors.
-  const { glbScene, glbLayer } = getGLBInfo();
-  if (glbScene && glbLayer.width > 0) {
-    ctx.clearRect(0, 0, W, H);
-    ctx.drawImage(glbLayer, 0, 0, W, H);
-    // Use a temporary canvas so we can draw the heatmap semi-transparent.
-    const tmp = render._tmp || (render._tmp = document.createElement('canvas'));
-    if (tmp.width !== W || tmp.height !== H) { tmp.width = W; tmp.height = H; }
-    tmp.getContext('2d').putImageData(imageData, 0, 0);
-    ctx.globalAlpha = state.opacity;
-    ctx.drawImage(tmp, 0, 0);
-    ctx.globalAlpha = 1;
-  } else {
-    ctx.putImageData(imageData, 0, 0);
-  }
-
-  // TODO: wall overlay moved to renderer.js in Task 5
-
-  // Sensor markers on top
-  ctx.lineWidth = 2;
-  for (const sp of sensors) {
-    const cx = sp.x / state.X * W;
-    const cy = sp.y / state.Y * H;
-    ctx.beginPath();
-    ctx.arc(cx, cy, 5, 0, Math.PI * 2);
-    ctx.fillStyle = '#ffffff';
-    ctx.fill();
-    ctx.strokeStyle = '#000';
-    ctx.stroke();
   }
 }
 
@@ -509,7 +442,29 @@ function loop(now) {
   lastT = now;
   const speed = 0.05 + (state.traffic / 100) * 0.8;
   noiseZ += dt * speed;
-  render();
+
+  // Legacy pixel fill (replaced in Task 7 by rf-engine)
+  _legacyRender();
+
+  // Compositor + wall overlay + sensors via renderer.js
+  const { glbLayer } = getGLBInfo();
+  render({
+    canvas,
+    ctx,
+    imageData,
+    rfCache: null,
+    sensors,
+    wallStore,
+    roomMask,
+    state,
+    viewMode: 'rssi',
+    showWalls: true,
+    noiseZ,
+    simplex,
+    glbLayer,
+    imagePrefilled: true,  // imageData already filled by _legacyRender
+  });
+
   requestAnimationFrame(loop);
 }
 
