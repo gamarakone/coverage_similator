@@ -331,6 +331,15 @@ function onKeyDown(e) {
   }
 }
 
+// --- Export helpers ---
+
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename; a.click();
+  URL.revokeObjectURL(url);
+}
+
 // --- Event wiring ---
 
 ['width','length','target','ref','env','traffic','scale','opacity','sigma'].forEach(id =>
@@ -397,6 +406,40 @@ $('btn-clearauto').addEventListener('click', () => {
   sensors = sensors.filter(s => s.manual);
   $('m-count').textContent = sensors.length;
   rfDirty = true;
+});
+
+$('btn-json').addEventListener('click', () => {
+  const coverage = rfCache ? Math.round((rfCache.confField.reduce((s,v)=>s+v,0)/rfCache.confField.length)*100) : null;
+  const payload = {
+    generated: new Date().toISOString(),
+    rfParams: { A: state.A, nBase: state.nBase, nEff: state.nEff, target: state.target, sigma: state.sigma },
+    roomDimensions: { widthM: state.X, heightM: state.Y },
+    coveragePercent: coverage,
+    sensors: sensors.map((s, i) => ({
+      id: i + 1,
+      x: parseFloat(s.x.toFixed(3)),
+      y: parseFloat(s.y.toFixed(3)),
+      manual: !!s.manual,
+      floorIndex: 0,
+    })),
+  };
+  downloadBlob(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }), 'ble-coverage.json');
+});
+
+$('btn-csv').addEventListener('click', () => {
+  const rows = [
+    'id,x_m,y_m,manual,floor_index',
+    ...sensors.map((s, i) =>
+      `${i+1},${s.x.toFixed(3)},${s.y.toFixed(3)},${s.manual ? 1 : 0},0`
+    ),
+  ];
+  downloadBlob(new Blob([rows.join('\n')], { type: 'text/csv' }), 'ble-coverage.csv');
+});
+
+$('btn-png').addEventListener('click', () => {
+  canvas.toBlob(blob => {
+    if (blob) downloadBlob(blob, 'ble-coverage.png');
+  });
 });
 
 readInputs();
