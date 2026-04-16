@@ -1,4 +1,5 @@
 // js/noise.js
+// Simplex Noise 3D — public domain, Stefan Gustavson
 export function makeSimplex(seed) {
   const grad3 = [
     [1,1,0],[-1,1,0],[1,-1,0],[-1,-1,0],
