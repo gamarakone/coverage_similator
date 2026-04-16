@@ -1,4 +1,5 @@
 // js/renderer.js
+let _tmp = null;
 
 export function rssiToColor(rssi, targetRSSI) {
   const lo = targetRSSI - 10;
@@ -85,9 +86,9 @@ export function render({
             const rssiMean = bilinearSample(rssiField, fx, fy, downW, downH);
             const mx = (px + 0.5) * (state.X / W);
             const my = (py + 0.5) * (state.Y / H);
-            const ns = simplex.noise3(mx * noiseScale, my * noiseScale, noiseZ);
+            const ns = simplex ? simplex.noise3(mx * noiseScale, my * noiseScale, noiseZ) : 0;
             const rssi = rssiMean + ns * NOISE_AMPL;
-            [r, g, b] = rssiToColor(rssi, state.target);
+            [r, g, b] = rssiToColor(rssi, state?.target ?? -70);
           }
           buf[idx] = r; buf[idx+1] = g; buf[idx+2] = b; buf[idx+3] = 255;
         }
@@ -101,7 +102,8 @@ export function render({
   if (glbLayer && glbLayer.width > 0) {
     ctx.clearRect(0, 0, W, H);
     ctx.drawImage(glbLayer, 0, 0, W, H);
-    const tmp = render._tmp || (render._tmp = document.createElement('canvas'));
+    if (!_tmp) _tmp = document.createElement('canvas');
+    const tmp = _tmp;
     if (tmp.width !== W || tmp.height !== H) { tmp.width = W; tmp.height = H; }
     tmp.getContext('2d').putImageData(imageData, 0, 0);
     ctx.globalAlpha = state.opacity;
@@ -112,7 +114,7 @@ export function render({
   }
 
   // Wall overlay
-  if (showWalls) {
+  if (showWalls && wallStore) {
     const all = wallStore.getAll();
     const mToCanvasX = W / state.X;
     const mToCanvasY = H / state.Y;
