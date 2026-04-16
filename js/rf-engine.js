@@ -24,6 +24,7 @@ export function computeRSSI(px, py, sensors, wallStore, A, n) {
 
 // P(RSSI_actual > threshold) given mean RSSI and shadow fading std-dev sigma.
 export function computeConfidence(rssiMean, threshold, sigma) {
+  if (sigma <= 0) return rssiMean >= threshold ? 1 : 0;
   return normalCDF((rssiMean - threshold) / sigma);
 }
 

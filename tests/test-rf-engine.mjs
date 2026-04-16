@@ -1,4 +1,4 @@
-import { normalCDF, computeRSSI, computeConfidence } from '../js/rf-engine.js';
+import { normalCDF, computeRSSI, computeConfidence, computeField, meanCoverage } from '../js/rf-engine.js';
 import { makeWallStore } from '../js/wall-store.js';
 
 let passed = 0, failed = 0;
@@ -72,6 +72,39 @@ test('computeConfidence: RSSI far below threshold → near 0.0', () => {
 test('computeConfidence: RSSI = threshold → 0.5', () => {
   const conf = computeConfidence(-85, -85, 7);
   assertClose(conf, 0.5, 0.01);
+});
+
+// computeField
+test('computeField: empty sensors returns zero-filled fields', () => {
+  const ws = makeWallStore();
+  const state = { X: 10, Y: 10, A: -59, nEff: 2.0, target: -85, sigma: 7 };
+  const { rssiField, confField, downW, downH } = computeField({ sensors: [], wallStore: ws, state, canvasW: 40, canvasH: 40 });
+  assert(downW === 10 && downH === 10, `expected 10x10, got ${downW}x${downH}`);
+  assert(confField.every(v => v === 0), 'confField should be all zeros');
+});
+
+test('computeField: single sensor at centre produces positive RSSI at centre', () => {
+  const ws = makeWallStore();
+  const state = { X: 10, Y: 10, A: -59, nEff: 2.0, target: -85, sigma: 7 };
+  const sensors = [{ x: 5, y: 5 }];
+  const { rssiField, downW, downH } = computeField({ sensors, wallStore: ws, state, canvasW: 40, canvasH: 40, downsample: 4 });
+  // Centre pixel index
+  const cx = Math.floor(downW / 2), cy = Math.floor(downH / 2);
+  const rssi = rssiField[cy * downW + cx];
+  assert(rssi > -85, `expected rssi > -85 at centre, got ${rssi}`);
+});
+
+// meanCoverage
+test('meanCoverage: all zeros → 0', () => {
+  assertClose(meanCoverage(new Float32Array(10).fill(0)), 0, 0.001);
+});
+
+test('meanCoverage: all ones → 1', () => {
+  assertClose(meanCoverage(new Float32Array(10).fill(1)), 1, 0.001);
+});
+
+test('meanCoverage: empty → 0', () => {
+  assertClose(meanCoverage(new Float32Array(0)), 0, 0.001);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);
