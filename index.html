@@ -174,6 +174,11 @@
     </select>
   </div>
 
+  <div class="field">
+    <label>Shadow fading σ (dB) <span class="val" id="v-sigma">7</span></label>
+    <input type="range" id="sigma" min="4" max="12" value="7" step="0.5">
+  </div>
+
   <h2>Environment Dynamics</h2>
   <div class="field">
     <label>Human Traffic <span class="val" id="v-traffic">25</span></label>
@@ -181,9 +186,14 @@
   </div>
 
   <h2>Result</h2>
+  <div style="display:flex;gap:6px;margin-bottom:10px">
+    <button id="btn-rssi"  style="flex:1;padding:5px;font-size:11px;background:#2f81f7;color:#fff;border:none;border-radius:4px;cursor:pointer">RSSI</button>
+    <button id="btn-conf"  style="flex:1;padding:5px;font-size:11px;background:#0d1117;color:#8b949e;border:1px solid #30363d;border-radius:4px;cursor:pointer">Confidence</button>
+  </div>
   <div id="metrics">
     <div>Sensors required</div>
     <div class="big" id="m-count">0</div>
+    <div style="color:var(--muted)">Coverage <span id="m-coverage">—</span></div>
     <div style="color:var(--muted)">Effective radius d = <span id="m-d">0</span> m</div>
     <div style="color:var(--muted)">Grid spacing s = <span id="m-s">0</span> m</div>
     <div id="coords"></div>

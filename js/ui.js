@@ -1,10 +1,12 @@
 import { makeSimplex } from './noise.js';
 import { makeWallStore } from './wall-store.js';
 import { loadGLB, detectRooms, getGLBInfo } from './room-detector.js';
-import { render, rssiToColor } from './renderer.js';
+import { render } from './renderer.js';
+import { computeField, meanCoverage } from './rf-engine.js';
 
 const simplex = makeSimplex(42);
 export const wallStore = makeWallStore();
+wallStore.onChange(() => { rfDirty = true; });
 
 const state = {};
 let sensors = [];
@@ -31,6 +33,8 @@ function readInputs() {
   state.traffic = +$('traffic').value;
   state.scale   = +$('scale').value;
   state.opacity = +$('opacity').value / 100;
+  state.sigma = +$('sigma').value;
+  $('v-sigma').textContent = state.sigma;
   $('v-width').textContent   = state.X;
   $('v-length').textContent  = state.Y;
   $('v-target').textContent  = state.target;
@@ -145,68 +149,23 @@ function renderRoomsList() {
   $('rooms-detail').textContent = header + lines.join('\n');
 }
 
-function _legacyRender() {
-  const W = canvas.width, H = canvas.height;
-  const pxToM_x = state.X / W;
-  const pxToM_y = state.Y / H;
-  const n = state.nEff;
-  const A = state.A;
-  const noiseScale = 0.6;
-  const NOISE_AMPL_DB = 8;
-  const buf = imageData.data;
-
-  const useMask = !!(roomMask && rooms.length);
-  let sensorsByRoom = null;
-  if (useMask) {
-    sensorsByRoom = new Map();
-    for (const s of sensors) {
-      if (!sensorsByRoom.has(s.roomId)) sensorsByRoom.set(s.roomId, []);
-      sensorsByRoom.get(s.roomId).push(s);
-    }
-  }
-
-  for (let py = 0; py < H; py++) {
-    const y = (py + 0.5) * pxToM_y;
-    for (let px = 0; px < W; px++) {
-      const idx = (py * W + px) * 4;
-      const x = (px + 0.5) * pxToM_x;
-
-      let roomSensors = sensors;
-      if (useMask) {
-        const rId = roomMask[py * W + px];
-        if (!rId) {
-          buf[idx]=0; buf[idx+1]=0; buf[idx+2]=0; buf[idx+3]=0;
-          continue;
-        }
-        roomSensors = sensorsByRoom.get(rId) || [];
-      }
-
-      let best = -Infinity;
-      for (const sp of roomSensors) {
-        const dx = x - sp.x, dy = y - sp.y;
-        const d = Math.max(Math.sqrt(dx*dx + dy*dy), 0.3);
-        const r = A - 10 * n * Math.log10(d);
-        if (r > best) best = r;
-      }
-      if (best === -Infinity) {
-        buf[idx]=0; buf[idx+1]=0; buf[idx+2]=0; buf[idx+3]=0;
-        continue;
-      }
-      const ns = simplex.noise3(x * noiseScale, y * noiseScale, noiseZ);
-      const rssiVal = best + ns * NOISE_AMPL_DB;
-      const [r, g, b] = rssiToColor(rssiVal, state.target);
-      buf[idx]=r; buf[idx+1]=g; buf[idx+2]=b; buf[idx+3]=255;
-    }
-  }
-}
-
 let lastT = performance.now();
 function loop(now) {
   const dt = (now - lastT) / 1000;
   lastT = now;
   const speed = 0.05 + (state.traffic / 100) * 0.8;
   noiseZ += dt * speed;
-  _legacyRender();
+
+  if (rfDirty && sensors.length) {
+    rfCache = computeField({
+      sensors, wallStore, state,
+      canvasW: canvas.width, canvasH: canvas.height,
+    });
+    const cov = meanCoverage(rfCache.confField);
+    $('m-coverage').textContent = `${Math.round(cov * 100)}%`;
+    rfDirty = false;
+  }
+
   const { glbLayer } = getGLBInfo();
   render({
     canvas, ctx, imageData,
@@ -220,8 +179,8 @@ function loop(now) {
     noiseZ,
     simplex,
     glbLayer,
-    imagePrefilled: true,
   });
+
   requestAnimationFrame(loop);
 }
 
@@ -231,7 +190,7 @@ function onChange() {
   if (!getGLBInfo().glbScene) computeSensorGrid();
 }
 
-['width','length','target','ref','env','traffic','scale','opacity'].forEach(id =>
+['width','length','target','ref','env','traffic','scale','opacity','sigma'].forEach(id =>
   $(id).addEventListener('input', onChange)
 );
 $('glb').addEventListener('change', async (e) => {
@@ -251,6 +210,17 @@ $('glb').addEventListener('change', async (e) => {
   }
 });
 window.addEventListener('resize', sizeCanvas);
+
+$('btn-rssi').addEventListener('click', () => {
+  viewMode = 'rssi';
+  $('btn-rssi').style.background = '#2f81f7'; $('btn-rssi').style.color = '#fff'; $('btn-rssi').style.border = 'none';
+  $('btn-conf').style.background = '#0d1117'; $('btn-conf').style.color = '#8b949e'; $('btn-conf').style.border = '1px solid #30363d';
+});
+$('btn-conf').addEventListener('click', () => {
+  viewMode = 'confidence';
+  $('btn-conf').style.background = '#2f81f7'; $('btn-conf').style.color = '#fff'; $('btn-conf').style.border = 'none';
+  $('btn-rssi').style.background = '#0d1117'; $('btn-rssi').style.color = '#8b949e'; $('btn-rssi').style.border = '1px solid #30363d';
+});
 
 readInputs();
 computeSensorGrid();
