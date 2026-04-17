@@ -224,13 +224,14 @@ export function detectRooms({ canvasW, canvasH, wallStore, mPerPxX, mPerPxY }) {
   const bin = new Uint8Array(W * H);
   for (let i = 0; i < W * H; i++) bin[i] = data[i*4 + 3] > 30 ? 1 : 0;
 
-  const binClosed = dilate1(bin, W, H);
+  // Two dilation passes close wall gaps better for complex buildings
+  const binClosed = dilate1(dilate1(bin, W, H), W, H);
 
-  const minLen = Math.max(8, Math.round(Math.min(W, H) * 0.025));
+  const minLen = Math.max(6, Math.round(Math.min(W, H) * 0.015));
   const hRaw = scanRuns(binClosed, W, H, 'h', minLen);
   const vRaw = scanRuns(binClosed, W, H, 'v', minLen);
-  const hSegs = mergeCollinear(hRaw, 'h', 4, 6);
-  const vSegs = mergeCollinear(vRaw, 'v', 4, 6);
+  const hSegs = mergeCollinear(hRaw, 'h', 6, 10);
+  const vSegs = mergeCollinear(vRaw, 'v', 6, 10);
 
   for (const s of hSegs) {
     wallStore.add({ x1: s.x1*mPerPxX, y1: s.y*mPerPxY, x2: s.x2*mPerPxX, y2: s.y*mPerPxY, material: 'drywall', source: 'detected' });
@@ -320,8 +321,14 @@ export function detectRooms({ canvasW, canvasH, wallStore, mPerPxX, mPerPxY }) {
     }
   }
 
-  const minArea = Math.max(50, W * H * 0.0015);
-  const kept = found.filter(r => !r.touchesEdge && r.area >= minArea);
+  const minArea = Math.max(50, W * H * 0.0005);
+  // Only filter the largest edge-touching region (exterior space).
+  // Interior rooms against outer walls still touch the edge and must be kept.
+  const edgeCandidates = found.filter(r => r.touchesEdge);
+  const exterior = edgeCandidates.length
+    ? edgeCandidates.reduce((max, r) => r.area > max.area ? r : max)
+    : null;
+  const kept = found.filter(r => r.id !== exterior?.id && r.area >= minArea);
   const remap = new Uint16Array(nextId + 1);
   kept.forEach((r, i) => { remap[r.id] = i + 1; });
   for (let i = 0; i < visited.length; i++) visited[i] = remap[visited[i]];
